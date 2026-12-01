@@ -6,15 +6,15 @@ After takeoff two things run at the same time; use one or both:
   mission(swarm, args, n)  steps for drone n, one after another, with waypoints (go_to).
                            Runs for every drone in parallel. Works in sim and on AERPAW.
   control_step(...)        called --rate times a second; reads the drones and sends velocity
-                           commands (formation, consensus, coverage, avoidance...). Sim only for now.
+                           commands (formation, consensus, coverage, avoidance...). Sim only for
+                           now: our platform's AERPAW mode has no speed control yet.
                            Do not send velocity to a drone that is in a go_to.
 The run ends when every mission() has returned and the loop has run --duration s (if set),
 plus --after s. Then all drones land.
 
-Run:
-    sim:    python3 my_experiment.py --drones drone0 drone1 drone2
-    aerpaw: python3 my_experiment.py --target aerpaw --drones drone0      (pilot arms: OEO "1 arm")
-Common options: --target, --drones, --dmin, --dsafe, --vmax, --rate, --duration, --after (see -h)
+Run (same command in the simulator and on AERPAW; on AERPAW the pilot arms: OEO "1 arm"):
+    python3 my_experiment.py --drones drone0 drone1 drone2
+Common options: --drones, --dmin, --dsafe, --vmax, --rate, --duration, --after (see -h)
 
 Output: results/<NAME>_<date>/  positions.csv (all drones, whole run), log.csv (what
 control_step returns), args.json, summary.json

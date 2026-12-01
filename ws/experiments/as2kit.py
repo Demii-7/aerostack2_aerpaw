@@ -1,19 +1,23 @@
 """as2kit: the plumbing every experiment script repeats. No algorithm code lives here.
 
     swarm = Swarm(args)          connect to the drones in args.drones
-    swarm.start()                arm (sim) or wait for the safety pilot (aerpaw), offboard, takeoff
+    swarm.start()                arm, offboard, takeoff (all drones at once)
     swarm.pos(n), swarm.yaw(n)   position [x, y, z] (m, shared frame) and yaw (rad) of drone n
     swarm.go_to(n, xyz, speed)   fly drone n to a point and wait until it is there (checked)
     swarm.send_velocity(n, v, yaw)   speed reference [vx, vy, vz] (m/s, shared frame) (checked)
-    swarm.land()                 land all (aerpaw: each over its own takeoff point first)
+    swarm.land()                 land all drones where they are
     rec = Recorder(args, name)   results/<name>_<date>/: log.csv, positions.csv, summary.json
     rec.track(swarm)             log every drone's position (5 Hz) for the whole run
     every(rate, step)            call step(t, dt) at a fixed rate until it returns False
 
-"checked" = the safety rules in check_point / check_velocity run before anything is sent:
-altitude band, distance from the start, minimum separation between drones.
-Targets: --target sim (Aerostack2 multirotor simulator) or --target aerpaw (real AERPAW, our
-MAVLink platform in AERPAW mode: the pilot arms, waypoints only, altitude 20-120 m).
+"checked" = generic checks in check_point / check_velocity run before anything is sent:
+altitude band, distance from the start, separation between drones, speed limit. They are the
+same everywhere (options below).
+
+as2kit behaves the same in the simulator and on AERPAW: it adds no AERPAW rules or steps.
+On AERPAW the rules are enforced by our platform's AERPAW mode (launch_as2.bash -a: the pilot
+arms, arm() waits for it; waypoints only; altitude 20-110 m; land within 5 m of takeoff), the
+filter guard and AERPAW's filter.
 """
 
 import argparse
@@ -27,16 +31,9 @@ import time
 import rclpy
 from as2_python_api.drone_interface import DroneInterface
 
-LIMITS = {  # per target: altitude band (m), max distance from own start (m), takeoff height (m)
-    'sim': {'alt': (0.5, 50.0), 'radius': 100.0, 'takeoff': 3.0},
-    'aerpaw': {'alt': (20.0, 120.0), 'radius': 60.0, 'takeoff': 25.0},
-}
-
-
 def common_args(description):
     """Arguments every experiment has. Add your own, then call .parse_args()."""
     ap = argparse.ArgumentParser(description=description)
-    ap.add_argument('--target', choices=['sim', 'aerpaw'], default='sim')
     ap.add_argument('--drones', nargs='+', default=['drone0'], help='ROS namespaces')
     ap.add_argument('--origins', nargs='+', metavar='X,Y,Z',
                     help='start point of each drone in the shared frame, if each drone reports '
@@ -44,6 +41,12 @@ def common_args(description):
     ap.add_argument('--dmin', type=float, default=2.0, help='hard minimum separation (m)')
     ap.add_argument('--dsafe', type=float, default=3.0, help='soft push-apart starts (m)')
     ap.add_argument('--vmax', type=float, default=3.0, help='max horizontal speed (m/s)')
+    ap.add_argument('--takeoff-height', type=float, default=3.0,
+                    help='takeoff height (m); in AERPAW mode the platform uses its config height')
+    ap.add_argument('--min-alt', type=float, default=0.5, help='refuse targets below (m)')
+    ap.add_argument('--max-alt', type=float, default=120.0, help='refuse targets above (m)')
+    ap.add_argument('--radius', type=float, default=100.0,
+                    help='refuse targets farther than this from the drone\'s start (m)')
     ap.add_argument('--results', default='results', help='folder for run logs')
     return ap
 
@@ -52,7 +55,6 @@ class Swarm:
 
     def __init__(self, args):
         self.args = args
-        self.limits = LIMITS[args.target]
         self.names = list(args.drones)
         rclpy.init()
         self.drones = {n: DroneInterface(drone_id=n, use_sim_time=False, verbose=False)
@@ -98,25 +100,18 @@ class Swarm:
         return all(ok.values())
 
     def start(self):
-        if self.args.target == 'aerpaw':
-            # The safety pilot arms (OEO console "1 arm" in Development). With the AS2 1.1.3
-            # binary arm() returns False if already armed, so check first.
-            print('waiting for the safety pilot to arm...', flush=True)
-            ok = self.all_do('armed by pilot', lambda n: self.drones[n].info['armed']
-                             or self.drones[n].arm())
-        else:
-            ok = self.all_do('arm', lambda n: self.drones[n].arm())
+        # arm() is the platform's: in AERPAW mode it waits for the safety pilot. The AS2 1.1.3
+        # binary's arm() returns False if the drone is already armed, so check that first.
+        print('arming (AERPAW mode: waiting for the safety pilot)...', flush=True)
+        ok = self.all_do('arm', lambda n: self.drones[n].info['armed'] or self.drones[n].arm())
         ok = ok and self.all_do('offboard', lambda n: self.drones[n].offboard())
-        h = self.limits['takeoff']
+        h = self.args.takeoff_height
         ok = ok and self.all_do(f'takeoff to {h} m',
                                 lambda n: self.drones[n].takeoff(height=h, speed=1.0))
         self.home = {n: self.pos(n) for n in self.names}
         return ok
 
     def land(self):
-        if self.args.target == 'aerpaw':   # the filter only allows LAND within 5 m of takeoff
-            self.all_do('back over takeoff point', lambda n: self.go_to(
-                n, [self.home[n][0], self.home[n][1], self.limits['alt'][0]], 2.0))
         for n in self.names:
             self._speed.pop(n, None)
         return self.all_do('land', lambda n: self.drones[n].land(speed=0.5))
@@ -128,12 +123,12 @@ class Swarm:
 
     # ---- commands (checked) -------------------------------------------------------------
     def check_point(self, n, xyz):
-        lo, hi = self.limits['alt']
+        lo, hi = self.args.min_alt, self.args.max_alt
         if not lo <= xyz[2] <= hi:
             return f'altitude {xyz[2]:.1f} m outside {lo}-{hi} m'
         h = self.home.get(n, self.pos(n))
-        if math.dist(xyz[:2], h[:2]) > self.limits['radius']:
-            return f'more than {self.limits["radius"]} m from the start'
+        if math.dist(xyz[:2], h[:2]) > self.args.radius:
+            return f'more than {self.args.radius} m from the start'
         return None
 
     def go_to(self, n, xyz, speed, tol=1.0, timeout=120.0, face_path=False):
@@ -176,17 +171,17 @@ class Swarm:
         if h > a.vmax:
             v[0], v[1] = v[0] * a.vmax / h, v[1] * a.vmax / h
         v[2] = max(-1.0, min(1.0, v[2]))
-        lo, hi = self.limits['alt']                              # do not leave the altitude band
+        lo, hi = a.min_alt, a.max_alt                           # do not leave the altitude band
         if (p[2] <= lo and v[2] < 0) or (p[2] >= hi and v[2] > 0):
             v[2] = 0.0
         return v
 
     def send_velocity(self, n, v, yaw=None):
-        """Speed reference [vx, vy, vz] in the shared frame; yaw in rad (None = keep current)."""
-        if self.args.target == 'aerpaw':
-            raise NotImplementedError(
-                'velocity commands are not enabled in our AERPAW mode yet (waypoints only); '
-                'use go_to, or run with --target sim')
+        """Speed reference [vx, vy, vz] in the shared frame; yaw in rad (None = keep current).
+
+        Returns what Aerostack2 returns. Our platform's AERPAW mode offers no speed control yet,
+        so there the platform refuses the speed control mode.
+        """
         if n not in self._speed:
             from as2_motion_reference_handlers.speed_motion import SpeedMotion
             self._speed[n] = SpeedMotion(self.drones[n])

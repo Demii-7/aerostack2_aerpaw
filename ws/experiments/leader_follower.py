@@ -19,8 +19,9 @@ Sim (Dec 1, 2026, 3 drones, 20 m square, 4 m spacing): formation error RMS 0.38 
 min separation 3.34 m (ws/coordination/leader_follower/README.md).
 
 Run:
-    sim:    python3 leader_follower.py --drones drone0 drone1 drone2
-    aerpaw: not yet (followers need velocity commands; AERPAW mode sends waypoints only)
+    python3 leader_follower.py --drones drone0 drone1 drone2
+    Simulator only for now: the followers need velocity commands, which our platform's AERPAW
+    mode does not offer yet.
 
 Output: results/leader_follower_<date>/  positions.csv, log.csv (follower errors), summary.json
 """
