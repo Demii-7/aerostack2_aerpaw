@@ -1,0 +1,32 @@
+<%
+# One simulated drone for run_sim.sh (tmuxinator). Settings: drone, project, world.
+drone   = @settings["drone"]
+project = @settings["project"]
+world   = @settings["world"]
+%>
+name: <%= drone %>
+attach: false
+root: <%= project %>
+windows:
+  - platform:
+      panes:
+        - ros2 launch as2_platform_multirotor_simulator as2_platform_multirotor_simulator.launch.py
+            namespace:=<%= drone %> config_file:=config/config.yaml
+            uav_config:=config/uav_config.yaml world_config:=<%= world %>
+            2>&1 | tee /tmp/<%= drone %>_platform.log
+  - estimator:
+      panes:
+        - ros2 launch as2_state_estimator state_estimator_launch.py
+            namespace:=<%= drone %> config_file:=config/config.yaml
+            2>&1 | tee /tmp/<%= drone %>_estimator.log
+  - controller:
+      panes:
+        - ros2 launch as2_motion_controller controller_launch.py
+            namespace:=<%= drone %> config_file:=config/config.yaml
+            plugin_name:=pid_speed_controller plugin_config_file:=config/pid_speed_controller.yaml
+            2>&1 | tee /tmp/<%= drone %>_controller.log
+  - behaviors:
+      panes:
+        - ros2 launch as2_behaviors_motion motion_behaviors_launch.py
+            namespace:=<%= drone %> config_file:=config/config.yaml
+            2>&1 | tee /tmp/<%= drone %>_behaviors.log

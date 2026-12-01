@@ -1,15 +1,8 @@
 # Leader-follower (chain) on Aerostack2
 
-`leader_follower.py`: drone0 (leader) flies a square with Aerostack2's go_to (PID position control,
-path-facing). Each follower tracks a point 4 m behind its predecessor in the predecessor's frame
-(P control + leader-speed feedforward), sent as speed references. Details in the file's docstring.
-
-## Run in the Aerostack2 multirotor simulator (Chameleon, container lf_sim)
-1. `sim/start_sim.sh` (run on chameleon) starts drone0-2 at x = 0, -4, -8 (sim/world_lf.yaml),
-   each with platform, ground-truth state estimator, PID speed controller and motion behaviors
-   (sim/lf_swarm.yaml; the official project's behavior-tree mission window is left out).
-2. In the container:
-   `python3 leader_follower.py --side 20 --log /tmp/lf.csv`
+The code now lives in `ws/experiments/leader_follower.py` (made from the experiment template;
+run it with `ws/experiments/run_sim.sh start 3` then `python3 leader_follower.py`). This folder keeps
+the development runs below; their CSV logs are in `runs/`.
 
 ## Results (Nov 27 - Dec 1, 2026; 3 drones, 4 m spacing, 3 m altitude, leader 1 m/s)
 | Run | Change | F1 err RMS / max | F2 err RMS / max | min separation |
@@ -19,6 +12,7 @@ path-facing). Each follower tracks a point 4 m behind its predecessor in the pre
 | 3 | feedforward along predecessor heading | 0.87 / 3.00 | 1.84 / 6.37 | 1.04 |
 | 4 | same, 20 m square | 1.12 / 5.01 | 2.82 / 10.50 | 0.39 |
 | 5 | chain heading (not followers' measured yaw), 20 m square | **0.38 / 1.15** | **0.85 / 2.67** | **3.34** |
+| 6 | same algorithm in the experiment template (ws/experiments) | 0.38 / 1.20 | 0.83 / 2.72 | 3.40 |
 
 Findings:
 - At a corner the predecessor's heading turns 90 deg, so an offset in its frame jumps ~1.4 x 4 m
