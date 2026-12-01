@@ -1,0 +1,13 @@
+arm: [True, True, True]
+offboard: [True, True, True]
+takeoff: [True, True, True]
+formation settled, leader starts the path
+leader go_to [10.0, 0.0, 3.0]: OK
+leader go_to [10.0, 10.0, 3.0]: OK
+leader go_to [0.0, 10.0, 3.0]: OK
+leader go_to [0.0, 0.0, 3.0]: OK
+drone1: formation error RMS 1.42 m, max 5.07 m
+drone2: formation error RMS 2.14 m, max 7.37 m
+min separation during the path: 0.45 m
+log: /tmp/lf_run1.csv
+land: [True, True, True]

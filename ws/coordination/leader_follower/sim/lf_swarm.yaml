@@ -1,0 +1,31 @@
+<%
+drone_namespace = @settings["drone_namespace"]
+%>
+name: <%= drone_namespace %>
+attach: false
+root: /root/project_as2_multirotor_simulator
+windows:
+  - platform:
+      panes:
+        - ros2 launch as2_platform_multirotor_simulator as2_platform_multirotor_simulator.launch.py
+            namespace:=<%= drone_namespace %>
+            config_file:=config/config.yaml
+            uav_config:=config/uav_config.yaml
+            world_config:=config/world_lf.yaml 2>&1 | tee /tmp/<%= drone_namespace %>_platform.log
+  - estimator:
+      panes:
+        - ros2 launch as2_state_estimator state_estimator_launch.py
+            namespace:=<%= drone_namespace %>
+            config_file:=config/config.yaml 2>&1 | tee /tmp/<%= drone_namespace %>_estimator.log
+  - controller:
+      panes:
+        - ros2 launch as2_motion_controller controller_launch.py
+            namespace:=<%= drone_namespace %>
+            config_file:=config/config.yaml
+            plugin_name:=pid_speed_controller
+            plugin_config_file:=config/pid_speed_controller.yaml 2>&1 | tee /tmp/<%= drone_namespace %>_controller.log
+  - behaviors:
+      panes:
+        - ros2 launch as2_behaviors_motion motion_behaviors_launch.py
+            namespace:=<%= drone_namespace %>
+            config_file:=config/config.yaml 2>&1 | tee /tmp/<%= drone_namespace %>_behaviors.log
